@@ -4,11 +4,11 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "stoneburner-mlir"
-version = "0.2.0"
+version = "0.3.0"
 requires-python = ">=3.12"
 description = "Bounded MLIR pipeline search with paired Stoneburner evidence"
 readme = "README.md"
-dependencies = ["pystoneburner==0.5.0", "tqdm>=4"]
+dependencies = ["pystoneburner==0.5.0", "tqdm>=4", "z3-solver>=4.13"]
 
 [project.urls]
 Repository = "https://github.com/anarkiwi/stoneburner-mlir"
