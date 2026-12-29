@@ -1,7 +1,9 @@
 """Register and replay an inventory of whole MLIR pipelines."""
 
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from itertools import islice
+from operator import gt, lt
 from pathlib import Path
 from subprocess import SubprocessError
 from tempfile import TemporaryDirectory
@@ -47,15 +49,79 @@ def _write(path, value):
     temporary.replace(path)
 
 
+_FAILURES = (Rejected, SubprocessError, TimeoutError)
+
+
+@dataclass
+class _Cases:
+    study: "Study"
+    evaluate: Callable[[str, str, str], dict]
+    measurements: dict = field(default_factory=dict)
+
+    def __call__(self, text):
+        reference = not self.measurements
+        records = self.measurements[text] = {}
+        cases = self.study.cases
+        pairs = ((u, c) for u in sorted(cases) for c in cases[u])
+        for unit, case in tqdm(
+            pairs, total=sum(map(len, cases.values())), unit="case", leave=False
+        ):
+            try:
+                values = self.evaluate(text, unit, case)
+            except _FAILURES as error:
+                if reference:
+                    raise
+                reason = f"{type(error).__name__}: {error}"
+                records.setdefault(unit, {})[case] = {"error": reason}
+                raise Rejected(f"{unit}/{case}: {reason}") from error
+            if not isinstance(values, dict) or any(
+                not isinstance(values.get(key), int) or isinstance(values[key], bool)
+                for key in self.study.metrics
+            ):
+                raise ValueError(f"{unit}/{case}: expected integer measurements")
+            records.setdefault(unit, {})[case] = decode(encode(values))
+        return records
+
+    def scores(self, text, records):
+        """Project the protected integer measurements, retaining diagnostics on resume."""
+        self.measurements[text] = records
+        return {
+            unit: {
+                metric: {case: values[metric] for case, values in cases.items()}
+                for metric in self.study.metrics
+            }
+            for unit, cases in records.items()
+        }
+
+    def report(self):
+        """Compare completed cases with the same cases in the reference."""
+        reference, *others = self.measurements
+        before = self.measurements[reference]
+        regressions = {}
+        worse = {k: gt if d == "min" else lt for k, d in self.study.metrics.items()}
+        for text in others:
+            losses = regressions[text] = {}
+            for unit, cases in self.measurements[text].items():
+                for case, values in cases.items():
+                    old = before[unit][case]
+                    if isinstance(values.get("error"), str) and len(values) == 1:
+                        continue
+                    lost = [
+                        k for k, compare in worse.items() if compare(values[k], old[k])
+                    ]
+                    if lost:
+                        losses.setdefault(unit, {})[case] = lost
+        return {"measurements": self.measurements, "regressions": regressions}
+
+
 def _measure(root, plan, arm, text, evaluate):
     path = root / f"{arm}.json"
-    if path.exists():
-        result = decode(path.read_bytes())
-    else:
-        result = evaluate(text)
+    cached = path.exists()
+    raw = decode(path.read_bytes()) if cached else evaluate(text)
+    result = evaluate.scores(text, raw) if isinstance(evaluate, _Cases) else raw
     effects(plan, result, result)
-    if not path.exists():
-        _write(path, result)
+    if not cached:
+        _write(path, raw)
     return result
 
 
@@ -91,10 +157,16 @@ class Study:
             },
         }
 
+    def run_cases(self, output, reference, candidates, evaluate):
+        """Evaluate (pipeline text, unit, case) for a flat metrics and diagnostics dict."""
+        return self.run(output, reference, candidates, _Cases(self, evaluate))
+
     def run(self, output, reference, candidates, evaluate):
         """Compare distinct challengers, resuming matching successful measurements."""
         arms = _inventory(reference, candidates, self.budget)
         plan = self._plan(arms)
+        if isinstance(evaluate, _Cases):
+            plan["protocol"]["measurement"] = "cases-v1"
         root = Path(output)
         root.mkdir(parents=True, exist_ok=True)
         path = root / "plan.json"
@@ -104,6 +176,8 @@ class Study:
         _write(root / "pipelines.json", arms)
         with Ledger(root / "ledger.sqlite") as ledger:
             result = _compare(ledger, root, plan, arms, evaluate)
+        if isinstance(evaluate, _Cases):
+            result.update(evaluate.report())
         _write(root / "result.json", result)
         return result
 
@@ -116,7 +190,7 @@ def _compare(ledger, root, plan, arms, evaluate):
     for arm in tqdm(islice(arms, 1, None), total=len(arms) - 1, unit="pipeline"):
         try:
             after = _measure(root, plan, arm, arms[arm], evaluate)
-        except (Rejected, SubprocessError, TimeoutError) as error:
+        except _FAILURES as error:
             failures[arm] = f"{type(error).__name__}: {error}"
             continue
         with TemporaryDirectory(dir=root) as directory:

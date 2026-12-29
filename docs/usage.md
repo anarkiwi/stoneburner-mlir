@@ -1,5 +1,7 @@
 # Search and evaluation
 
+
+[Corpus-guided discovery](corpus.md) · [Case measurements](cases.md)
 Use a new output directory per development experiment. A study fixes a reference, an ordered source of challengers, metric directions, case inventory and evaluator identity. Only the first budgeted distinct challengers are tested. Failed arms occupy slots. The baseline is free.
 
 ```python
