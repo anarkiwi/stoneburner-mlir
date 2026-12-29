@@ -63,3 +63,17 @@ def test_validation(tmp_path):
     with pytest.raises(ValueError):
         pipeline([" "])
     assert pipeline(["func.func(cse)"]) == "builtin.module(func.func(cse))"
+
+
+def test_confirm(tmp_path):
+    """Freeze the nominated pipeline before accessing unseen cases."""
+    result = STUDY.run(
+        tmp_path, (), [("cse",)], lambda text: scores(1 if "cse" in text else 2, 2)
+    )
+    (arm,) = result["nominations"]
+    held = replace(STUDY, cases={"test": ["a"]})
+
+    def evaluate(text):
+        return {"test": {"size": {"a": 1 if "cse" in text else 2}}}
+
+    assert held.confirm(tmp_path, arm, "size", evaluate)["outcome"] == "recommend"

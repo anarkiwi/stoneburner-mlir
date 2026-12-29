@@ -157,6 +157,39 @@ class Study:
             },
         }
 
+    def confirm(self, output, arm, primary, evaluate):
+        """Lock one recommended batch pipeline before measuring independent cases."""
+        root = Path(output)
+        result = decode((root / "result.json").read_bytes())
+        arms = result["pipelines"]
+        if arms[arm] not in result["recommended"]:
+            raise ValueError("confirmation requires a recommended pipeline")
+        dev = decode((root / "plan.json").read_bytes())
+        plan = self._plan(arms)
+        plan["protocol"]["reference"] = dev["protocol"]["reference"]
+        if plan["protocol"] != dev["protocol"]:
+            raise ValueError("incompatible confirmation protocol")
+        plan["scope"] = "confirmation"
+        reference = plan["protocol"]["reference"]
+        path = root / "confirmation" / "plan.json"
+        path.parent.mkdir(exist_ok=True)
+        with Ledger(root / "ledger.sqlite") as ledger:
+            study = ledger.register(root / "plan.json", reference)
+            _write(path, plan)
+            ledger.lock(study, arm, primary + ".gain", path)
+            pair = path.parent / "pair"
+            protected_bundle(
+                pair,
+                plan,
+                reference,
+                arm,
+                evaluate(arms[reference]),
+                evaluate(arms[arm]),
+                [],
+                case_witnesses=True,
+            )
+            return ledger.confirm(pair)
+
     def run_cases(self, output, reference, candidates, evaluate):
         """Evaluate (pipeline text, unit, case) for a flat metrics and diagnostics dict."""
         return self.run(output, reference, candidates, _Cases(self, evaluate))
