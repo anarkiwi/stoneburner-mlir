@@ -3,6 +3,7 @@
 from collections import Counter
 
 import pytest
+from llvm_irbridge import LLVM, MLIR, Pass
 
 from stoneburner_mlir.search import paths, pipelines
 
@@ -77,3 +78,16 @@ def test_history_constraint():
         0, ["a", "b"], 4, lambda state, name: state + (name == "b"), allowed=allowed
     )
     assert list(found) == list(zip(expected, [0, 0, 1]))
+
+
+def test_structured_alphabet():
+    """Render before deduplication, ordering and prefix filtering."""
+    steps = ["func.func(cse)", MLIR.function("cse"), Pass("canonicalize")]
+    assert list(
+        pipelines(steps, 1, allowed=lambda _, step: step.startswith("func"))
+    ) == [
+        (),
+        ("func.func(cse)",),
+    ]
+    with pytest.raises(ValueError):
+        list(pipelines([LLVM.function("instcombine")], 1))

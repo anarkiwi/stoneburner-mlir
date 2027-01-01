@@ -4,6 +4,7 @@ from dataclasses import replace
 import json
 
 import pytest
+from llvm_irbridge import MLIR, Pass
 
 from stoneburner_mlir import Study, Rejected, pipeline
 
@@ -77,3 +78,16 @@ def test_confirm(tmp_path):
         return {"test": {"size": {"a": 1 if "cse" in text else 2}}}
 
     assert held.confirm(tmp_path, arm, "size", evaluate)["outcome"] == "recommend"
+
+
+def test_structured_resume(tmp_path):
+    """Equivalent structured and verbatim steps share the cached observation."""
+    steps = (MLIR.function("cse", "cse"), Pass("z-analyze", globals=True))
+    names = ("func.func(cse,cse)", "z-analyze{globals=true}")
+    text = "builtin.module(func.func(cse,cse),z-analyze{globals=true})"
+    values = {"builtin.module()": scores(2, 2), text: scores(1, 2)}
+    first = STUDY.run(tmp_path, (), [steps, names], values.pop)
+    assert not values
+    resumed = STUDY.run(tmp_path, (), [names], pytest.fail)
+    assert resumed["study"] == first["study"]
+    assert resumed["recommended"] == [text]
