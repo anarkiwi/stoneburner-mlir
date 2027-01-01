@@ -8,6 +8,7 @@ from pathlib import Path
 from subprocess import SubprocessError
 from tempfile import TemporaryDirectory
 
+from llvm_irbridge import pass_pipeline
 from stoneburner import (
     Ledger,
     decode,
@@ -29,7 +30,7 @@ class Rejected(Exception):
 
 def pipeline(steps, anchor="builtin.module"):
     """Render pass-manager syntax, preserving nested managers and pass options."""
-    return f"{anchor}({','.join(pass_names(steps))})"
+    return pass_pipeline(pass_names(steps), anchor)
 
 
 def _inventory(reference, candidates, budget):

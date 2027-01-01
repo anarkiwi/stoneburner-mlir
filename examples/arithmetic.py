@@ -1,6 +1,8 @@
 """Measure constant folding with MLIR 19."""
 
-from subprocess import check_output
+from functools import partial
+
+from llvm_irbridge import Toolchain
 
 from stoneburner import digest
 
@@ -15,36 +17,38 @@ MODULE = """module {
 }"""
 
 
-def evaluate(text):
+def evaluate(tools, text):
     """Execute the optimized function with the MLIR CPU runner."""
-    ir = check_output(
-        ["mlir-opt-19", f"--pass-pipeline={text}"], input=MODULE, text=True, timeout=10
-    )
-    lowered = check_output(
-        ["mlir-opt-19", "--convert-arith-to-llvm", "--convert-func-to-llvm"],
-        input=ir,
-        text=True,
+    ir = tools.run("mlir-opt", [f"--pass-pipeline={text}"], MODULE, timeout=10).stdout
+    lowered = tools.run(
+        "mlir-opt",
+        ["--convert-arith-to-llvm", "--convert-func-to-llvm"],
+        ir,
         timeout=10,
-    )
-    output = check_output(
-        ["mlir-cpu-runner-19", "-e", "addition", "-entry-point-result=i32"],
-        input=lowered,
-        text=True,
+    ).stdout
+    output = tools.run(
+        "mlir-cpu-runner",
+        ["-e", "addition", "-entry-point-result=i32"],
+        lowered,
         timeout=10,
-    )
+    ).stdout
     if output.strip() != "42":
         raise Rejected(f"expected 42, got {output}")
     return {"addition": {"adds": {"constant": ir.count("arith.addi")}}}
 
 
 if __name__ == "__main__":
+    compiler = Toolchain.resolve(["mlir-opt", "mlir-cpu-runner"], major=19)
     context = {
         "module": digest(MODULE.encode()),
-        "toolchain": check_output(["mlir-opt-19", "--version"], text=True),
+        "toolchain": compiler.manifest()["fingerprint"],
         "oracle": "i32-add-v1",
     }
     study = Study("arithmetic", {"adds": "min"}, {"addition": ["constant"]}, context, 6)
     report = study.run(
-        "out/arithmetic", (), pipelines(["canonicalize", "cse"], 2), evaluate
+        "out/arithmetic",
+        (),
+        pipelines(["canonicalize", "cse"], 2),
+        partial(evaluate, compiler),
     )
     print(report["recommended"])
