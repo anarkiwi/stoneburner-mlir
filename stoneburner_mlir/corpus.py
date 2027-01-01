@@ -7,7 +7,7 @@ from subprocess import SubprocessError
 
 from tqdm import tqdm
 
-from .search import Pipeline, pass_names, paths
+from .search import Pipeline, Step, pass_names, paths
 from .study import Rejected
 
 
@@ -32,7 +32,7 @@ def _groups(reference, groups, depth):
 class Corpus:
     """A reference pipeline, ordered case IDs, and a deterministic observation function."""
 
-    reference: Pipeline
+    reference: tuple[Step, ...]
     training: Sequence[str]
     evaluate: Callable[[str, Pipeline], Hashable]
     budget: int

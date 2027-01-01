@@ -2,12 +2,13 @@
 
 from functools import partial
 
-from llvm_irbridge import Toolchain
+from llvm_irbridge import MLIR, Pass, Toolchain
 
 from stoneburner import digest
 
 from stoneburner_mlir import Rejected, Study, pipelines
 
+LOWER = MLIR.module("convert-arith-to-llvm", "convert-func-to-llvm")
 MODULE = """module {
   func.func @addition() -> i32 {
     %x = arith.constant 21 : i32
@@ -19,13 +20,8 @@ MODULE = """module {
 
 def evaluate(tools, text):
     """Execute the optimized function with the MLIR CPU runner."""
-    ir = tools.run("mlir-opt", [f"--pass-pipeline={text}"], MODULE, timeout=10).stdout
-    lowered = tools.run(
-        "mlir-opt",
-        ["--convert-arith-to-llvm", "--convert-func-to-llvm"],
-        ir,
-        timeout=10,
-    ).stdout
+    ir = MLIR.nest("", text).run(tools, MODULE, timeout=10).stdout
+    lowered = LOWER.run(tools, ir, timeout=10).stdout
     output = tools.run(
         "mlir-cpu-runner",
         ["-e", "addition", "-entry-point-result=i32"],
@@ -48,7 +44,7 @@ if __name__ == "__main__":
     report = study.run(
         "out/arithmetic",
         (),
-        pipelines(["canonicalize", "cse"], 2),
+        pipelines([Pass("canonicalize"), "cse"], 2),
         partial(evaluate, compiler),
     )
     print(report["recommended"])

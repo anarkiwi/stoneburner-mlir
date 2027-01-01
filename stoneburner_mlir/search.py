@@ -6,10 +6,12 @@ from collections.abc import Callable, Hashable, Iterable, Iterator
 from itertools import product
 from typing import TypeVar
 
+from llvm_irbridge import MLIR, Pass, Pipeline as PassManager
 from tqdm import tqdm
 
 State = TypeVar("State")
 
+type Step = str | Pass | PassManager
 type Pipeline = tuple[str, ...]
 type Constraint = Callable[[Pipeline, str], bool]
 
@@ -21,17 +23,20 @@ def _alphabet(passes, depth):
 
 
 def pass_names(passes):
-    """Validate a sequence without changing order or repetition."""
+    """Render a sequence without changing order or repetition."""
     if isinstance(passes, str):
         raise TypeError("expected an iterable of pass names")
-    names = tuple(passes)
+    names = tuple(
+        MLIR.nest("", step).render() if isinstance(step, (Pass, PassManager)) else step
+        for step in passes
+    )
     if any(not isinstance(name, str) or not name.strip() for name in names):
         raise ValueError("expected nonempty pass names")
     return names
 
 
 def pipelines(
-    passes: Iterable[str], depth: int, *, allowed: Constraint | None = None
+    passes: Iterable[Step], depth: int, *, allowed: Constraint | None = None
 ) -> Iterator[Pipeline]:
     """Enumerate legal prefixes by length and name, including the empty pipeline.
 
@@ -104,7 +109,7 @@ class _Graph:
 
 def paths(
     initial: State,
-    passes: Iterable[str],
+    passes: Iterable[Step],
     depth: int,
     advance: Callable[[State, str], State],
     *,

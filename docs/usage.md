@@ -5,6 +5,7 @@
 Use a new output directory per development experiment. A study fixes a reference, an ordered source of challengers, metric directions, case inventory and evaluator identity. Only the first budgeted distinct challengers are tested. Failed arms occupy slots. The baseline is free.
 
 ```python
+from llvm_irbridge import MLIR, Pass
 from stoneburner import provenance
 from stoneburner_mlir import Study, pipelines
 
@@ -17,12 +18,14 @@ study = Study(
     budget=12,
 )
 options = pipelines(
-    ["canonicalize", "func.func(cse)", "inline"], depth=3,
+    [Pass("canonicalize"), MLIR.function("cse"), "inline"], depth=3,
     allowed=lambda prefix, name: name != "inline" or "canonicalize" in prefix,
 )
 report = study.run("out/lift", ("canonicalize",), options, evaluate)
 print(report["recommended"])
 ```
+
+Steps may mix strings, `Pass` objects and nested MLIR managers. Search, callbacks and saved studies use the rendered strings, so equivalent spellings share one identity.
 
 Supply the actual compiler digest and evaluator. Pass each rendered string as one argument to `mlir-opt` using `--pass-pipeline=`. Use pass-manager syntax without CLI dashes. Nested managers and option blocks can each be one step. For fixed phases or conditional configurations, supply your own iterable of tuples and resolve project-specific step names in the evaluator. A prefix predicate must permit every intermediate prefix. Filter final candidates separately for mandatory phases.
 
